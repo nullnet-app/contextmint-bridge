@@ -1455,6 +1455,21 @@ esac
     }
   });
 
+  it('numbers the build with the fleet apple-build-number action, the dispatch override passed through', () => {
+    const i = steps.findIndex(
+      (s) => s.uses === 'chrischall/workflows/.github/actions/apple-build-number@main',
+    );
+    expect(i).toBeGreaterThan(0);
+    expect(i).toBeLessThan(named('Resolve version and build number'));
+    const action = steps[i];
+    // run_number*100 + run_attempt, or the digits a dispatch gave.
+    expect(action?.with).toEqual({ 'build-number': '${{ inputs.build_number }}' });
+    const ver = steps[named('Resolve version and build number')];
+    expect(ver?.env?.['BUILD']).toBe(`\${{ steps.${action?.id}.outputs.build }}`);
+    // One place computes it: the step only passes it on.
+    expect(ver?.run).not.toMatch(/RUN_NUMBER|RUN_ATTEMPT|BUILD_IN/);
+  });
+
   describe('Resolve version and build number (executed)', () => {
     let dir: string;
     beforeEach(() => {
@@ -1480,27 +1495,24 @@ esac
           GITHUB_REF_TYPE: 'tag',
           GITHUB_REF_NAME: 'v1.6.0',
           EVENT: 'push',
-          BUILD_IN: '',
-          RUN_NUMBER: '42',
-          RUN_ATTEMPT: '3',
+          // What the fleet's apple-build-number action resolved.
+          BUILD: '4203',
           PLATFORM: 'ios',
           ...env,
         },
       });
     const outputs = (): string => readFileSync(join(dir, 'out'), 'utf8');
 
-    it('numbers the build run_number*100 + run_attempt', () => {
+    it('passes on the build number the fleet action resolved', () => {
       const r = run({});
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(outputs()).toBe('marketing=1.6.0\nbuild=4203\n');
     });
 
-    it('takes a digits-only build_number override, and refuses anything else', () => {
-      expect(run({ BUILD_IN: '9001' }).status).toBe(0);
-      expect(outputs()).toContain('build=9001\n');
-      const bad = run({ BUILD_IN: '9001; rm -rf /' });
-      expect(bad.status).not.toBe(0);
-      expect(bad.stdout).toContain('build_number must be digits');
+    it('refuses to go on without a build number, writing no outputs', () => {
+      const r = run({ BUILD: '' });
+      expect(r.status).not.toBe(0);
+      expect(outputs()).toBe('');
     });
 
     it('refuses a tag that is not v + MARKETING_VERSION, writing no outputs', () => {

@@ -30,8 +30,9 @@
 # stays untouched until plan Task 7 removes that copy.
 #
 # Build number: this workflow's run_number*100 + run_attempt, one counter for
-# both platforms (separate TestFlight trains). A re-run of a failed job gets a
-# fresh number; `build_number` overrides it on a manual dispatch.
+# both platforms (separate TestFlight trains), resolved by chrischall/workflows'
+# apple-build-number action. A re-run of a failed job gets a fresh number;
+# `build_number` overrides it on a manual dispatch.
 #
 # After the upload, "Submit for App Review" submits THIS run's build
 # (apple/tools/app-review.ts decides what to do; docs/RELEASING.md has the
@@ -55,7 +56,7 @@ on:
   workflow_dispatch:
     inputs:
       build_number:
-        description: "Optional CFBundleVersion override (digits). Blank = run_number*100 + run_attempt."
+        description: "Optional CFBundleVersion override (a positive integer). Blank = run_number*100 + run_attempt."
         required: false
         default: ""
         type: string
@@ -153,6 +154,14 @@ jobs:
           node-version: 26
           cache: npm
 
+      # The fleet's build number: this workflow's run_number*100 + run_attempt,
+      # or the dispatch's `build_number` (a positive integer, else it fails).
+      - name: Resolve the build number
+        id: build
+        uses: chrischall/workflows/.github/actions/apple-build-number@main
+        with:
+          build-number: ${{ inputs.build_number }}
+
       # Resolved once, before anything is built or signed. The tag must be
       # `v` + apple/project.yml's MARKETING_VERSION (release-please moves both
       # in one commit); the archive check below holds the app, the appex and
@@ -160,17 +169,13 @@ jobs:
       - name: Resolve version and build number
         id: ver
         env:
-          BUILD_IN: ${{ inputs.build_number }}
-          RUN_NUMBER: ${{ github.run_number }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
+          BUILD: ${{ steps.build.outputs.build }}
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [ -n "${BUILD_IN:-}" ]; then
-            case "$BUILD_IN" in *[!0-9]*) echo "::error::build_number must be digits, got '$BUILD_IN'"; exit 1 ;; esac
-            BUILD="$BUILD_IN"
-          else
-            BUILD=$(( RUN_NUMBER * 100 + RUN_ATTEMPT ))
+          if [ -z "${BUILD:-}" ]; then
+            echo "::error::apple-build-number resolved no build number."
+            exit 1
           fi
           MARKETING=$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' project.yml | head -1)
           node tools/testflight-preflight.ts tag \
