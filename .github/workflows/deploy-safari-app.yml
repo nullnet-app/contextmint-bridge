@@ -516,40 +516,62 @@ jobs:
             -exportOptionsPlist "$EXPORT_OPTIONS"
           ls -la "$EXPORT_PATH"
 
-      # Attached to every beta group the app has; with none yet, uploaded
+      # What to upload, and where. The export's one .ipa (iOS) or .pkg
+      # (macOS), by absolute path: the upload action runs from the workspace
+      # root, not apple/. And every beta group the app has, internal AND
+      # external, resolved here rather than by the action's `internal`, which
+      # would drop the external groups; with none yet, the upload goes
       # without testers rather than failing.
-      - name: Upload to TestFlight via asc
+      - name: Resolve the TestFlight upload
+        id: upload_args
         env:
           APP_ID: ${{ steps.pre.outputs.app_id }}
-          ASC_PLATFORM: ${{ matrix.asc_platform }}
-          BUILD_NUMBER: ${{ steps.ver.outputs.build }}
-          MARKETING_VERSION: ${{ steps.ver.outputs.marketing }}
         run: |
           set -euo pipefail
-          mkdir -p build
-          # As mcp-host-app uploads each: an .ipa says its own version and
-          # build; a .pkg must be told them, and its platform.
-          if [ "$PLATFORM" = macos ]; then
-            ARTIFACT=(--pkg "$(ls "$EXPORT_PATH"/*.pkg)" --platform "$ASC_PLATFORM"
-              --version "$MARKETING_VERSION" --build-number "$BUILD_NUMBER")
-          else
-            ARTIFACT=(--ipa "$(ls "$EXPORT_PATH"/*.ipa)")
+          if [ "$PLATFORM" = macos ]; then KIND=pkg; else KIND=ipa; fi
+          shopt -s nullglob
+          FOUND=("$PWD/$EXPORT_PATH"/*."$KIND")
+          if [ "${#FOUND[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one .$KIND in $EXPORT_PATH, found ${#FOUND[@]}."
+            exit 1
           fi
           BETA_GROUPS=$(asc testflight groups list --app "$APP_ID" --output json \
             | jq -r '[((.data // .groups // [])[]? | .id)] | join(",")')
           if [ -n "$BETA_GROUPS" ]; then
             echo "Attaching to beta group(s): $BETA_GROUPS"
-            TESTERS=(--group "$BETA_GROUPS")
           else
             echo "::warning::No TestFlight beta groups for $APP_BUNDLE_ID; uploading without attaching testers."
-            TESTERS=(--upload-only)
           fi
-          asc publish testflight \
-            --app "$APP_ID" \
-            "${ARTIFACT[@]}" \
-            "${TESTERS[@]}" \
-            --wait \
-            --output json | tee build/publish.json
+          {
+            echo "$KIND=${FOUND[0]}"
+            echo "groups=$BETA_GROUPS"
+          } >> "$GITHUB_OUTPUT"
+
+      # `asc publish testflight ... --wait`, through the fleet action (which
+      # checks the runner's asc has every flag first). As mcp-host-app uploads
+      # each: an .ipa says its own version and build; a .pkg must be told
+      # them, and its platform.
+      - name: Upload to TestFlight via asc
+        id: upload
+        uses: chrischall/workflows/.github/actions/asc-upload@main
+        with:
+          app-id: ${{ steps.pre.outputs.app_id }}
+          ipa: ${{ steps.upload_args.outputs.ipa }}
+          pkg: ${{ steps.upload_args.outputs.pkg }}
+          group: ${{ steps.upload_args.outputs.groups }}
+          platform: ${{ matrix.platform == 'macos' && matrix.asc_platform || '' }}
+          version: ${{ matrix.platform == 'macos' && steps.ver.outputs.marketing || '' }}
+          build-number: ${{ matrix.platform == 'macos' && steps.ver.outputs.build || '' }}
+          wait: "true"
+
+      # Where "Submit for App Review" and the Summary have always read it.
+      - name: Keep the upload result
+        env:
+          RESULT: ${{ steps.upload.outputs.result-json }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          cp "$RESULT" build/publish.json
 
       # App Review, for THIS run's build (docs/RELEASING.md §App Review). On
       # unless the repo variable APP_REVIEW_SUBMIT is `false`; that decision,

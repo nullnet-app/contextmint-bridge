@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -1468,6 +1469,107 @@ esac
     expect(ver?.env?.['BUILD']).toBe(`\${{ steps.${action?.id}.outputs.build }}`);
     // One place computes it: the step only passes it on.
     expect(ver?.run).not.toMatch(/RUN_NUMBER|RUN_ATTEMPT|BUILD_IN/);
+  });
+
+  it('uploads through the fleet asc-upload action, to every beta group the app has', () => {
+    const resolveAt = named('Resolve the TestFlight upload');
+    const uploadAt = named('Upload to TestFlight via asc');
+    const keepAt = named('Keep the upload result');
+    expect(named('Export')).toBeLessThan(resolveAt);
+    expect(resolveAt).toBeLessThan(uploadAt);
+    expect(uploadAt).toBeLessThan(keepAt);
+    expect(keepAt).toBeLessThan(named('Submit for App Review'));
+    const resolve = steps[resolveAt];
+    const upload = steps[uploadAt];
+    expect(upload?.uses).toBe('chrischall/workflows/.github/actions/asc-upload@main');
+    const out = (name: string): string => `\${{ steps.${resolve?.id}.outputs.${name} }}`;
+    // A .pkg is told its platform, version and build; an .ipa says its own.
+    const macOnly = (value: string): string => `\${{ matrix.platform == 'macos' && ${value} || '' }}`;
+    expect(upload?.with).toEqual({
+      'app-id': '${{ steps.pre.outputs.app_id }}',
+      ipa: out('ipa'),
+      pkg: out('pkg'),
+      // Resolved here, every group: the action's `internal` would skip
+      // external groups this workflow has always attached.
+      group: out('groups'),
+      platform: macOnly('matrix.asc_platform'),
+      version: macOnly('steps.ver.outputs.marketing'),
+      'build-number': macOnly('steps.ver.outputs.build'),
+      wait: 'true',
+    });
+    expect(code).not.toMatch(/asc publish testflight/);
+    // Submit for App Review and the Summary read the result where they always did.
+    const keep = steps[keepAt];
+    expect(keep?.env?.['RESULT']).toBe(`\${{ steps.${upload?.id}.outputs.result-json }}`);
+    expect(keep?.run).toContain('build/publish.json');
+  });
+
+  describe('Resolve the TestFlight upload (executed against a fake asc)', () => {
+    let dir: string;
+    let bin: string;
+    beforeEach(() => {
+      // Resolved: $PWD names the real path (macOS's /var is /private/var).
+      dir = realpathSync(mkdtempSync(join(tmpdir(), 'deploy-upload-')));
+      bin = join(dir, 'bin');
+      mkdirSync(bin);
+      mkdirSync(join(dir, 'build', 'export'), { recursive: true });
+      writeFileSync(join(dir, 'out'), '');
+      writeFileSync(
+        join(bin, 'asc'),
+        `#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> ${JSON.stringify(join(dir, 'asc.log'))}
+cat ${JSON.stringify(join(dir, 'groups.json'))}
+`,
+      );
+      chmodSync(join(bin, 'asc'), 0o755);
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    const groupsAre = (json: object): void =>
+      writeFileSync(join(dir, 'groups.json'), JSON.stringify(json));
+    const run = (platform: string) =>
+      runStep(runOf('Resolve the TestFlight upload'), {
+        cwd: dir,
+        bin,
+        env: {
+          GITHUB_OUTPUT: join(dir, 'out'),
+          APP_ID: '6819349214',
+          APP_BUNDLE_ID: 'app.nullnet.contextmint.bridge',
+          PLATFORM: platform,
+          EXPORT_PATH: 'build/export',
+        },
+      });
+    const outputs = (): string => readFileSync(join(dir, 'out'), 'utf8');
+
+    it('names the .ipa by absolute path and every beta group, internal or external', () => {
+      writeFileSync(join(dir, 'build', 'export', 'ContextMint Bridge.ipa'), '');
+      groupsAre({ data: [{ id: 'G-int' }, { id: 'G-ext' }] });
+      const r = run('ios');
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(readFileSync(join(dir, 'asc.log'), 'utf8')).toBe(
+        'testflight groups list --app 6819349214 --output json\n',
+      );
+      expect(outputs()).toBe(
+        `ipa=${join(dir, 'build', 'export', 'ContextMint Bridge.ipa')}\ngroups=G-int,G-ext\n`,
+      );
+    });
+
+    it('names the .pkg on macOS, and uploads without testers when the app has no group', () => {
+      writeFileSync(join(dir, 'build', 'export', 'ContextMint Bridge.pkg'), '');
+      groupsAre({ data: [] });
+      const r = run('macos');
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/^::warning::No TestFlight beta groups/m);
+      expect(outputs()).toBe(`pkg=${join(dir, 'build', 'export', 'ContextMint Bridge.pkg')}\ngroups=\n`);
+    });
+
+    it('refuses an export without exactly one artifact', () => {
+      groupsAre({ data: [] });
+      const r = run('ios');
+      expect(r.status).not.toBe(0);
+      expect(outputs()).toBe('');
+    });
   });
 
   describe('Resolve version and build number (executed)', () => {
