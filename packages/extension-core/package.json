@@ -11,8 +11,8 @@
     "@fetchproxy/protocol": "^3.8.0"
   },
   "devDependencies": {
-    "@types/chrome": "^0.3.9",
-    "fake-indexeddb": "^6.2.8",
-    "jsdom": "^31.0.1"
+    "@types/chrome": "^0.3.10",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.1.0"
   }
 }
