@@ -1,6 +1,6 @@
 {
   "name": "@fetchproxy/extension-chrome",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@fetchproxy/extension-core": "*",
-    "@fetchproxy/protocol": "^3.9.0"
+    "@fetchproxy/protocol": "^3.8.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
