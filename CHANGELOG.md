@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.1](https://github.com/nullnet-app/contextmint-bridge/compare/v1.9.0...v1.9.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** bump @fetchproxy/protocol ([#140](https://github.com/nullnet-app/contextmint-bridge/issues/140)) ([a37f408](https://github.com/nullnet-app/contextmint-bridge/commit/a37f4085b5d6e47971fe5f6d317120b5ece94dc9))
+* reconnect within seconds when a dial to a bridge goes unanswered ([#143](https://github.com/nullnet-app/contextmint-bridge/issues/143)) ([74dba2f](https://github.com/nullnet-app/contextmint-bridge/commit/74dba2f6cf1b7060c1215bfb381d4496a00a5288))
+
 ## [1.9.0](https://github.com/nullnet-app/contextmint-bridge/compare/v1.8.0...v1.9.0) (2026-11-09)
 
 
