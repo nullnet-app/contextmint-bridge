@@ -262,3 +262,53 @@ describe('the room’s close codes', () => {
     }
   });
 });
+
+// fetchproxy#464: a host that exits mid-handshake can leave a dial unanswered.
+// Chrome keeps such a socket CONNECTING for minutes, and a CONNECTING link is
+// never dialled again, so whoever took the port next went unnoticed.
+describe('a dial nobody answers', () => {
+  const LOCAL = 'ws://127.0.0.1:37149';
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['loopback', LOCAL, 10_000],
+    ['remote', TARGET.url, 30_000],
+  ])('%s: is given up after its limit, then dialled again', async (_name, url, limit) => {
+    vi.useFakeTimers();
+    links.clear();
+    useTarget(TARGET);
+    const stuck = lastSocket(url);
+    const before = socketsFor(url).length;
+    await vi.advanceTimersByTimeAsync(limit - 1);
+    connect(); // a keepalive tick does not disturb a dial still in time
+    expect(stuck.readyState).toBe(FakeSocket.CONNECTING);
+    expect(socketsFor(url)).toHaveLength(before);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stuck.readyState).toBe(FakeSocket.CLOSED);
+    await vi.advanceTimersByTimeAsync(1000); // the first backoff step
+    expect(socketsFor(url)).toHaveLength(before + 1);
+  });
+
+  it('leaves a link that opened in time alone', async () => {
+    vi.useFakeTimers();
+    links.clear();
+    connect();
+    const sock = lastSocket(LOCAL);
+    sock.open();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sock.readyState).toBe(FakeSocket.OPEN);
+    expect(lastSocket(LOCAL)).toBe(sock);
+  });
+
+  it('a dial that failed on its own does not cut short the next one', async () => {
+    vi.useFakeTimers();
+    links.clear();
+    connect();
+    await vi.advanceTimersByTimeAsync(9000);
+    lastSocket(LOCAL).remoteClose(1006);
+    await vi.advanceTimersByTimeAsync(500);
+    const next = lastSocket(LOCAL);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(next.readyState).toBe(FakeSocket.CONNECTING);
+  });
+});

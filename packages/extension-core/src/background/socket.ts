@@ -119,6 +119,17 @@ const RECONNECT_BACKOFF_MS = [500, 1000, 2000, 5000, 10_000];
 const REMOTE_RECONNECT_BACKOFF_MS = [1000, 2000, 5000, 15_000, 30_000, 60_000];
 
 /**
+ * How long a dial may stay CONNECTING before it is given up and retried
+ * (fetchproxy#464). A host that exits mid-handshake, or a process that holds
+ * the port without answering, leaves the socket CONNECTING until the browser's
+ * own limit, which is minutes; `connectLink` leaves a CONNECTING link alone,
+ * so a new host on that port went unseen until then. Loopback answers in
+ * milliseconds; a remote bridge gets room for a slow network.
+ */
+const DIAL_TIMEOUT_MS = 10_000;
+const REMOTE_DIAL_TIMEOUT_MS = 30_000;
+
+/**
  * The `accepts` list each kind of link's extension hello advertises. One
  * definition, read by the hello AND by every sender that must be gated on it
  * (`roomFrameText` refuses a room frame the list does not name), so the two
@@ -278,7 +289,16 @@ function connectLink(link: Link): void {
   // Whether THIS socket ever opened: a close after an open is a change the
   // popup must hear about, a failed dial (still "not connected") is not.
   let wasOpen = false;
+  const dialTimer = setTimeout(
+    () => {
+      if (ws.readyState !== WebSocket.CONNECTING) return;
+      console.warn(`[fetchproxy] ${link.label} did not answer; dialling again`);
+      ws.close(); // the close handler schedules the retry
+    },
+    link.kind === 'remote' ? REMOTE_DIAL_TIMEOUT_MS : DIAL_TIMEOUT_MS,
+  );
   ws.addEventListener('open', () => {
+    clearTimeout(dialTimer);
     if (!state.extIdentity || link.closed) return;
     wasOpen = true;
     link.reconnectAttempt = 0;
@@ -343,6 +363,7 @@ function connectLink(link: Link): void {
     );
   });
   ws.addEventListener('close', (ev: CloseEvent) => {
+    clearTimeout(dialTimer);
     teardownLink(link);
     const roomFull = link.kind === 'remote' && ev?.code === BROWSER_TAKEN_CLOSE;
     if (!roomFull) link.notice = null;
