@@ -330,7 +330,7 @@ jobs:
       - name: Authenticate to Google Cloud
         id: auth
         if: steps.config.outputs.ready == 'true'
-        uses: google-github-actions/auth@v3.0.0
+        uses: google-github-actions/auth@v3.1.0
         with:
           workload_identity_provider: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
