@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.2](https://github.com/nullnet-app/contextmint-bridge/compare/v1.9.1...v1.9.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** bump @fetchproxy/protocol from 3.9.0 to 3.10.0 in the production-dependencies group ([#148](https://github.com/nullnet-app/contextmint-bridge/issues/148)) ([a98935c](https://github.com/nullnet-app/contextmint-bridge/commit/a98935c851df266bb5097f422f5910277e458c9f))
+
 ## [1.9.1](https://github.com/nullnet-app/contextmint-bridge/compare/v1.9.0...v1.9.1) (2026-12-18)
 
 
